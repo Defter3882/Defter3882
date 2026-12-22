@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>猜数字小游戏 / Number Guessing Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+        body {
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #fff;
+            padding: 20px;
+        }
+        .game-box {
+            background: rgba(255,255,255,0.15);
+            backdrop-filter: blur(10px);
+            padding: 36px 28px;
+            border-radius: 20px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+            text-align: center;
+            max-width: 420px;
+            width: 100%;
+        }
+        h1 {
+            font-size: 26px;
+            margin-bottom: 12px;
+        }
+        .tip {
+            font-size: 15px;
+            opacity: 0.9;
+            margin-bottom: 24px;
+            line-height: 1.6;
+        }
+        .input-row {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 18px;
+        }
+        input {
+            flex: 1;
+            padding: 12px 14px;
+            border: none;
+            border-radius: 10px;
+            font-size: 16px;
+            outline: none;
+            color: #1f2937;
+        }
+        button.action {
+            padding: 12px 18px;
+            border: none;
+            border-radius: 10px;
+            background: #fff;
+            color: #667eea;
+            font-weight: 600;
+            cursor: pointer;
+            font-size: 15px;
+        }
+        .msg {
+            min-height: 28px;
+            font-size: 17px;
+            font-weight: 600;
+            margin: 14px 0;
+        }
+        .count {
+            font-size: 14px;
+            opacity: 0.85;
+            margin-bottom: 16px;
+        }
+        .reset-btn {
+            background: rgba(255,255,255,0.25);
+            color: #fff;
+            border: 1px solid rgba(255,255,255,0.4);
+        }
+        /* 右下角语言切换 */
+        .lang-toggle {
+            position: fixed;
+            right: 24px;
+            bottom: 24px;
+            width: 52px;
+            height: 52px;
+            border-radius: 50%;
+            background: #fff;
+            color: #667eea;
+            border: none;
+            font-size: 20px;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-box">
+        <h1 id="title">猜数字小游戏</h1>
+        <p class="tip" id="tip">系统已经想好一个 1~100 的数字，你能猜中它吗？</p>
+
+        <div class="input-row">
+            <input type="number" id="guessInput" min="1" max="100" placeholder="输入数字 / Number">
+            <button class="action" id="guessBtn">猜 / Guess</button>
+        </div>
+
+        <div class="msg" id="msg"></div>
+        <div class="count" id="count"></div>
+
+        <button class="action reset-btn" id="resetBtn">重新开始 / Restart</button>
+    </div>
+
+    <button class="lang-toggle" id="langBtn" title="切换语言 / Switch Language">🌐</button>
+
+    <script>
+        const i18n = {
+            zh: {
+                title: "猜数字小游戏",
+                tip: "系统已经想好一个 1~100 的数字，你能猜中它吗？",
+                inputPlaceholder: "输入数字 / Number",
+                guessBtn: "猜 / Guess",
+                resetBtn: "重新开始 / Restart",
+                high: "大了！往小猜",
+                low: "小了！往大猜",
+                win: "🎉 猜对了！你真厉害",
+                invalid: "请输入 1~100 之间的数字",
+                count: "已猜次数：",
+                winCount: "次猜中！"
+            },
+            en: {
+                title: "Number Guessing Game",
+                tip: "I'm thinking of a number between 1 and 100. Can you guess it?",
+                inputPlaceholder: "Enter number",
+                guessBtn: "Guess",
+                resetBtn: "Restart",
+                high: "Too high! Try a smaller one",
+                low: "Too low! Try a bigger one",
+                win: "🎉 You got it! Great job!",
+                invalid: "Please enter a number between 1 and 100",
+                count: "Guess count: ",
+                winCount: " guesses!"
+            }
+        };
+
+        let currentLang = "zh";
+        let targetNum, guessCount, gameOver;
+
+        const titleEl = document.getElementById("title");
+        const tipEl = document.getElementById("tip");
+        const inputEl = document.getElementById("guessInput");
+        const guessBtn = document.getElementById("guessBtn");
+        const resetBtn = document.getElementById("resetBtn");
+        const msgEl = document.getElementById("msg");
+        const countEl = document.getElementById("count");
+        const langBtn = document.getElementById("langBtn");
+
+        function newGame() {
+            targetNum = Math.floor(Math.random() * 100) + 1;
+            guessCount = 0;
+            gameOver = false;
+            msgEl.textContent = "";
+            countEl.textContent = "";
+            inputEl.value = "";
+            inputEl.disabled = false;
+            guessBtn.disabled = false;
+        }
+
+        function render() {
+            const t = i18n[currentLang];
+            titleEl.textContent = t.title;
+            tipEl.textContent = t.tip;
+            inputEl.placeholder = t.inputPlaceholder;
+            guessBtn.textContent = t.guessBtn;
+            resetBtn.textContent = t.resetBtn;
+        }
+
+        function guess() {
+            if (gameOver) return;
+            const val = Number(inputEl.value);
+            const t = i18n[currentLang];
+
+            if (!val || val < 1 || val > 100) {
+                msgEl.textContent = t.invalid;
+                return;
+            }
+            guessCount++;
+            if (val === targetNum) {
+                gameOver = true;
+                msgEl.textContent = t.win;
+                countEl.textContent = t.count + guessCount + t.winCount;
+                inputEl.disabled = true;
+                guessBtn.disabled = true;
+            } else if (val > targetNum) {
+                msgEl.textContent = t.high;
+                countEl.textContent = t.count + guessCount;
+            } else {
+                msgEl.textContent = t.low;
+                countEl.textContent = t.count + guessCount;
+            }
+            inputEl.value = "";
+            inputEl.focus();
+        }
+
+        guessBtn.addEventListener("click", guess);
+        inputEl.addEventListener("keydown", e => e.key === "Enter" && guess());
+        resetBtn.addEventListener("click", newGame);
+        langBtn.addEventListener("click", () => {
+            currentLang = currentLang === "zh" ? "en" : "zh";
+            render();
+        });
+
+        render();
+        newGame();
+    </script>
+</body>
+</html>
