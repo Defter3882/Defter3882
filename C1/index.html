@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<!-- 上面这行声明文档类型为 HTML5；删掉会让浏览器进入"怪异模式"，盒模型算法会变，属于"删了大概率看得见问题"的一行 -->
+<html lang="zh-CN">
+<!-- html 上的 lang 声明页面主语言是简体中文，切到英文时 JS 会把它改成 en；不写不影响画面，只影响读屏与拼写检查 -->
+<head>
+<meta charset="UTF-8">
+<!-- 声明字符集 UTF-8，中文和「」这类符号才不会乱码；删掉这行大概率整页中文变成方块 -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 让手机按屏幕真实宽度渲染且禁止自动缩放；缺了它手机会按 980px 虚拟宽度渲染，字幕会显得很小 -->
+<meta name="theme-color" content="#000000">
+<!-- 移动端浏览器地址栏跟着变黑，视觉上更像全屏；桌面浏览器直接忽略，可删 -->
+<title>XingKai Studio · 米米立场一战老兵</title>
+<!-- 浏览器标签页标题，纯文本，不影响游戏流程 -->
+
+<style>
+/* ============================================================
+   一、基础重置：把浏览器的默认样式清干净
+   ============================================================ */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+/* 统一盒模型为 border-box：写 width 时包含内边距和边框，尺寸更好算；删掉页面不会崩，但按钮会变大 */
+
+html,
+body {
+  height: 100%;      /* 根元素铺满视口高度，后面所有 100% 才有参照物 */
+  margin: 0;         /* 清掉浏览器默认的 8px 外边距，否则四周会露出白边 */
+  padding: 0;        /* 清掉默认内边距，同上 */
+  background: #000;  /* 页面底色纯黑，对应"全黑背景"的要求 */
+  overflow: hidden;  /* 禁止滚动条，视觉小说不需要拖动页面 */
+}
+
+body {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Source Han Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* 字体栈：苹方(Mac) → 冬青黑 → 微软雅黑(Windows) → 思源黑体 → 系统无衬线体；全是系统字体，断网也能正常显示 */
+  color: #fff;                              /* 全局文字默认白色 */
+  -webkit-font-smoothing: antialiased;      /* Mac 上文字更细腻；Windows 无效，删了无影响 */
+  -moz-osx-font-smoothing: grayscale;       /* 同上，给 Firefox on Mac 用 */
+  user-select: none;                        /* 禁止选中文字，连续点击时不会出现蓝色选区 */
+  -webkit-user-select: none;                /* 老版 Safari / iOS 需要带前缀才生效 */
+  -webkit-tap-highlight-color: transparent; /* 手机点击不出现灰色高亮块 */
+  cursor: pointer;                          /* 全屏可点，手型指针暗示"点一下继续" */
+}
+
+/* ============================================================
+   二、舞台：一个全屏容器，所有图层都叠在里面
+   ============================================================ */
+#app {
+  position: fixed;              /* 固定在视口上，不随滚动移动；配合 body 禁止滚动，天然全屏 */
+  inset: 0;                     /* 上下左右都贴边（等价 top/right/bottom/left:0） */
+  overflow: hidden;             /* 图片超出的部分裁掉，不出现滚动条 */
+  background-color: #000;       /* 兜底底色；切场景时 JS 会把它换成该场景的暗色调 */
+  transition: background-color 900ms ease; /* 底色变化时渐变 0.9 秒，避免硬切；图片没加载出来时这就是唯一的画面 */
+}
+
+/* ============================================================
+   三、背景层：A / B 两张 <img> 交替使用，做交叉淡入
+   ============================================================ */
+.bg {
+  position: absolute;      /* 脱离文档流，绝对定位铺满舞台 */
+  inset: 0;                /* 四条边贴住舞台 */
+  width: 100%;             /* 宽度撑满 */
+  height: 100%;            /* 高度撑满 */
+  object-fit: cover;       /* 按比例铺满整屏、裁掉多余部分，图片绝不变形 */
+  object-position: center; /* 裁切时以画面中心为准，人物不会被裁到边缘 */
+  opacity: 0;              /* 默认全透明，由 JS 加 .on 类淡入 */
+  transition: opacity 900ms ease; /* 0.9 秒的淡入，配合"缓缓浮现"的调性 */
+  z-index: 0;              /* 默认层级；JS 会在两张之间调 z-index 决定谁在上面 */
+  pointer-events: none;    /* 背景不接点击，点击统一交给 #app，避免某张图挡住点击 */
+  background: #000;        /* 图片 404 时这一层是纯黑而不是破图图标 */
+}
+
+.bg.on {
+  opacity: 1;
+}
+/* 只有带 .on 的背景层才可见；这是 JS 控制"显示哪张图"的唯一开关 */
+
+/* ============================================================
+   四、暗角遮罩：上下压暗，让白字在任何画面上都读得清
+   ============================================================ */
+#vignette {
+  position: absolute;      /* 叠在背景之上 */
+  inset: 0;                /* 铺满 */
+  z-index: 1;              /* 在背景(0)之上、文字(3)之下 */
+  pointer-events: none;    /* 不挡点击 */
+  background:
+    radial-gradient(120% 90% at 50% 45%, rgba(0, 0, 0, 0) 40%, rgba(0, 0, 0, 0.55) 100%),
+    /* 四周压暗的径向渐变：中心 40% 保持透明，越靠边越黑，做出电影暗角 */
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0) 26%, rgba(0, 0, 0, 0) 52%, rgba(0, 0, 0, 0.75) 100%);
+    /* 顶部和底部再加一条竖向渐变：底部更黑，专门给大号字幕当底衬 */
+}
+
+/* ============================================================
+   五、中央文字：开场 Logo、章节标题都放这里
+   ============================================================ */
+#center {
+  position: absolute;      /* 独立一层，不挤占其他元素 */
+  inset: 0;                /* 铺满舞台 */
+  z-index: 3;              /* 在暗角之上 */
+  display: flex;           /* 用弹性布局做水平垂直居中 */
+  align-items: center;     /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+  padding: 0 8vw;          /* 左右留白，长句子不会顶到屏幕边缘 */
+  text-align: center;      /* 多行文字居中 */
+  pointer-events: none;    /* 不挡点击 */
+}
+
+#center .line {
+  display: inline-block;   /* 让缩放动画的 transform 正常生效 */
+  font-size: clamp(24px, 3.2vw, 54px); /* 响应式字号：最小 24px、随窗口 3.2vw 增长、最大 54px */
+  line-height: 1.6;        /* 行距放宽，中文更好读 */
+  letter-spacing: 0.08em;  /* 字距略松，有电影字幕的呼吸感 */
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.9); /* 文字外发光阴影，压住复杂背景 */
+  white-space: pre-line;   /* 让字符串里的 \n 真的换行（开场两行标题会用到） */
+}
+
+.splash {
+  animation: splashCycle 5200ms ease-in-out both;
+  /* 开场 Logo 的生命周期动画：淡入 → 停留 → 淡出，总时长 5.2 秒；JS 会按需覆盖 animationDuration */
+}
+
+@keyframes splashCycle {
+  0%   { opacity: 0; transform: scale(0.98); } /* 起手完全透明且略小，避免突然蹦出来 */
+  18%  { opacity: 1; transform: scale(1); }    /* 前 18% 时间"缓缓浮现"到完全可见 */
+  72%  { opacity: 1; transform: scale(1); }    /* 中间约 3 秒静止停留 */
+  100% { opacity: 0; transform: scale(1.02); } /* 最后"慢慢消失"，同时轻微放大，收得自然 */
+}
+
+.pop {
+  animation: popIn 700ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  /* "跳出"的入场动画：0.7 秒，用先快后慢的缓动做出弹出来的感觉 */
+}
+
+@keyframes popIn {
+  0%   { opacity: 0; transform: scale(0.92); } /* 起点：透明 + 缩到 92% */
+  100% { opacity: 1; transform: scale(1); }    /* 终点：完全可见 + 原始尺寸 */
+}
+
+/* ============================================================
+   六、字幕：屏幕下半部的大号白字
+   ============================================================ */
+#subtitle {
+  position: absolute;                 /* 独立一层 */
+  left: 50%;                          /* 先推到屏幕水平中点 */
+  bottom: 13vh;                       /* 距底部 13% 视口高度，落在"屏幕下半"的位置 */
+  transform: translate(-50%, 14px);   /* 水平回正一半宽度；再下移 14px 作为入场起点 */
+  width: min(1200px, 88vw);           /* 最宽 1200px、最多占 88% 视口宽，超长句自动换行 */
+  z-index: 4;                         /* 在暗角与中央文字之上 */
+  text-align: center;                 /* 字幕居中 */
+  font-size: clamp(30px, 4.4vw, 72px);/* 字幕字号：最小 30px、随窗口 4.4vw 增长、最大 72px —— 这就是"字幕要大" */
+  font-weight: 500;                   /* 中等偏细，比默认 400 更清晰，又不像粗体那样压画面 */
+  line-height: 1.5;                   /* 行距，两行字幕不会挤在一起 */
+  letter-spacing: 0.04em;             /* 轻微字距 */
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9), 0 0 26px rgba(0, 0, 0, 0.75), 0 0 70px rgba(0, 0, 0, 0.5);
+  /* 三层阴影：贴身的硬阴影负责"描边"让字边缘立住，中距离阴影负责局部压黑，远距离大光晕负责整体托底 */
+  opacity: 0;                         /* 默认透明，加 .show 才淡入 */
+  transition: opacity 320ms ease, transform 320ms ease; /* 容器整体显隐的过渡 */
+  pointer-events: none;               /* 不挡点击 */
+}
+
+#subtitle.show {
+  opacity: 1;                    /* 显示 */
+  transform: translate(-50%, 0); /* 从下移 14px 回到原位，出现时有轻微上浮；这是位移动画的终点，和上面的起点配合形成入场感 */
+}
+
+/* 字幕背后的"柔光黑板"：你的插画是白底线稿，纯白大字压上去几乎看不见，
+   所以给字幕垫一层边缘模糊的黑色渐变。深色画面上它看不出来，浅色画面上它负责托住文字 */
+#subtitle::before {
+  content: "";                       /* 伪元素必须有 content，哪怕是空字符串 */
+  position: absolute;                /* 相对 #subtitle 定位 */
+  inset: -34% -5%;                   /* 上下各外扩 34%、左右 5%，让黑边在文字外围才收干净 */
+  z-index: -1;                       /* 沉到文字下面；父级有 z-index，所以只会垫在字幕这一层内部 */
+  border-radius: 45%;                /* 圆角让那块黑变成椭圆形的晕，而不是一个方框 */
+  background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, 0.66) 0%, rgba(0, 0, 0, 0.44) 46%, rgba(0, 0, 0, 0.15) 68%, rgba(0, 0, 0, 0) 85%);
+  /* 由中心向外衰减的黑色径向渐变：中心够黑保证字清楚，外圈化到全透明，不会露出硬边 */
+  filter: blur(10px);                /* 再糊一下，彻底消除渐变的塑料感 */
+  pointer-events: none;              /* 不挡点击 */
+  opacity: 0;                        /* 默认跟着字幕一起隐身 */
+  transition: opacity 320ms ease;    /* 和字幕本体同节奏淡入淡出 */
+}
+
+#subtitle.show::before {
+  opacity: 1; /* 字幕出现时，背板一起出现 */
+}
+
+#subtText {
+  display: inline-block;                          /* 让下面的位移动画生效 */
+  animation: subIn 380ms ease both;               /* 每换一段字幕重播一次入场动画（JS 会重置它） */
+}
+
+@keyframes subIn {
+  0%   { opacity: 0; transform: translateY(12px); } /* 新字幕从下方 12px 处浮现 */
+  100% { opacity: 1; transform: translateY(0); }    /* 落到最终位置 */
+}
+
+/* ============================================================
+   七、选项按钮：分支处弹出的两个大按钮
+   ============================================================ */
+#choices {
+  position: absolute;               /* 独立一层 */
+  left: 50%;                        /* 水平居中定位起点 */
+  bottom: 13vh;                     /* 和字幕同一高度带，视觉位置一致 */
+  transform: translateX(-50%);      /* 回正一半宽度 */
+  width: min(760px, 88vw);          /* 按钮区最大宽 760px */
+  z-index: 5;                       /* 在字幕之上 */
+  display: none;                    /* 默认不占位、不可见 */
+  flex-direction: column;           /* 两个按钮竖着排 */
+  gap: 18px;                        /* 按钮之间的间距 */
+}
+
+#choices.show {
+  display: flex;
+}
+/* 加 .show 才显示；用 display 切换而不是透明度，避免隐藏时还能被点到 */
+
+.choice {
+  font: inherit;                        /* 继承 body 的字体，按钮不会被浏览器换成默认字体 */
+  font-size: clamp(20px, 2.4vw, 34px);  /* 选项字号也做大，触摸屏好点 */
+  color: #fff;                          /* 白字 */
+  background: rgba(10, 10, 12, 0.55);   /* 半透明黑底，保证压在图片上也看得清 */
+  border: 1px solid rgba(255, 255, 255, 0.35); /* 细分隔线，做出"可点击"的边界感 */
+  border-radius: 14px;                  /* 圆角 */
+  padding: 18px 26px;                   /* 内边距，按钮够大够好点 */
+  letter-spacing: 0.03em;               /* 轻微字距 */
+  cursor: pointer;                      /* 手型指针 */
+  backdrop-filter: blur(6px);           /* 毛玻璃：让按钮和背景图拉开层次；不支持的浏览器只是没有模糊，不影响点击 */
+  -webkit-backdrop-filter: blur(6px);   /* Safari 需要带前缀 */
+  transition: background 200ms ease, border-color 200ms ease, transform 200ms ease; /* 悬停反馈的过渡 */
+}
+
+.choice:hover,
+.choice:focus-visible {
+  background: rgba(255, 255, 255, 0.14); /* 悬停/键盘聚焦时提亮一档 */
+  border-color: #fff;                    /* 边框变纯白，指示当前目标 */
+  transform: translateY(-2px);           /* 上浮 2px，做出"被抬起"的手感 */
+  outline: none;                         /* 去掉浏览器默认的焦点虚线框，改用上面的边框变白代替 */
+}
+
+/* ============================================================
+   八、开始按钮
+   ============================================================ */
+#startBtn {
+  position: absolute;                    /* 独立一层 */
+  left: 50%;                             /* 水平中点 */
+  top: 50%;                              /* 垂直中点 */
+  transform: translate(-50%, -50%);      /* 真正居中 */
+  z-index: 6;                            /* 在字幕之上 */
+  padding: 18px 40px 18px 52px;          /* 左侧多留 12px，抵消末字带出的字距，视觉才真居中 */
+  font: inherit;                         /* 继承字体 */
+  font-size: clamp(20px, 2.2vw, 30px);   /* 按钮字号 */
+  letter-spacing: 0.28em;                /* 大字距，做出"海报标题"的气质 */
+  color: #fff;                           /* 白字 */
+  background: transparent;               /* 透明底，只有一条边框 */
+  border: 1px solid rgba(255, 255, 255, 0.6); /* 细白边框 */
+  border-radius: 2px;                    /* 近乎直角，冷峻一些 */
+  cursor: pointer;                       /* 手型指针 */
+  opacity: 0;                            /* 默认透明 */
+  pointer-events: none;                  /* 默认不可点 */
+  transition: opacity 900ms ease, background 240ms ease, border-color 240ms ease; /* 出现时是 0.9 秒缓入 */
+}
+
+#startBtn.show {
+  opacity: 1;             /* 显示出来 */
+  pointer-events: auto;   /* 同时恢复可点击 */
+}
+
+#startBtn:hover {
+  background: rgba(255, 255, 255, 0.1); /* 悬停加一层浅白底 */
+  border-color: #fff;                   /* 边框变纯白 */
+}
+
+/* ============================================================
+   九、"点击继续"提示
+   ============================================================ */
+#hint {
+  position: absolute;                       /* 独立定位 */
+  right: 4vw;                               /* 靠右 */
+  bottom: 9vh;                              /* 距底部 9vh，不会压到字幕正文 */
+  z-index: 4;                               /* 和字幕同层 */
+  font-size: 14px;                          /* 小字，只是提示不抢戏 */
+  letter-spacing: 0.1em;                    /* 字距 */
+  color: rgba(255, 255, 255, 0.82);         /* 半透明白；浅色画面上也够亮 */
+  background: rgba(0, 0, 0, 0.5);           /* 底部小胶囊背景：你的插画是白底，纯白小字压上去会消失，垫一层黑才看得见 */
+  padding: 6px 12px;                        /* 胶囊内边距 */
+  border-radius: 999px;                      /* 足够大的圆角 = 胶囊形状 */
+  backdrop-filter: blur(4px);               /* 轻微毛玻璃，和背景过渡自然；不支持时只是一块半透明黑 */
+  opacity: 0;                               /* 默认隐藏 */
+  transition: opacity 300ms ease;           /* 显隐过渡 */
+  pointer-events: none;                     /* 不挡点击 */
+  animation: bob 1.6s ease-in-out infinite; /* 持续上下浮动，暗示"往下继续" */
+}
+
+#hint.show {
+  opacity: 1; /* 只在"等玩家点击"的步骤显示 */
+}
+
+@keyframes bob {
+  0%, 100% { transform: translateY(0); }   /* 浮动的上端 */
+  50%      { transform: translateY(6px); } /* 浮动的下端，6px 幅度足够明显又不刺眼 */
+}
+
+/* ============================================================
+   十、结束卡
+   ============================================================ */
+#endCard {
+  position: absolute;                  /* 覆盖全屏的一层 */
+  inset: 0;                            /* 铺满 */
+  z-index: 7;                          /* 盖在背景和文字之上 */
+  display: flex;                       /* 弹性布局 */
+  flex-direction: column;              /* 标题在上、按钮在下 */
+  align-items: center;                 /* 水平居中 */
+  justify-content: center;             /* 垂直居中 */
+  gap: 26px;                           /* 卡内元素间距：标题与按钮、按钮与按钮之间统一用它 */
+  background: rgba(0, 0, 0, 0.86);     /* 压暗但保留一点背景轮廓，比纯黑有层次 */
+  opacity: 0;                          /* 默认透明 */
+  pointer-events: none;                /* 默认不可交互 */
+  transition: opacity 900ms ease;      /* 1 秒缓入，收尾更沉稳 */
+}
+
+#endCard.show {
+  opacity: 1;             /* 显示 */
+  pointer-events: auto;   /* 恢复可点击（否则"重新开始"点不动） */
+}
+
+#endTitle {
+  font-size: clamp(32px, 5vw, 76px);   /* 结束标题的字号，比字幕再大一档 */
+  letter-spacing: 0.24em;              /* 大字距，做结尾的仪式感 */
+  text-shadow: 0 4px 28px rgba(0, 0, 0, 0.9); /* 阴影保证在残余背景上也清晰 */
+  margin-bottom: 10px;                 /* 跟下面两个按钮再拉开一点，标题才像标题 */
+}
+
+/* 结束卡里的"返回菜单"：它本质是一个 <a> 超链接，但外观做成次要按钮 */
+#menuLink {
+  display: inline-block;                 /* 行内块，才能吃 padding 并被居中 */
+  text-decoration: none;                 /* 去掉链接默认的下划线，看起来才像按钮 */
+  text-align: center;                    /* 文字居中，防止换行后歪掉 */
+  font-size: clamp(15px, 1.5vw, 20px);   /* 比"重新开始"小一档，形成主次 */
+  letter-spacing: 0.16em;                /* 字距，和整体气质统一 */
+  padding: 12px 30px 12px 34px;          /* 左侧多 4px，抵消末字字距，视觉才真居中 */
+  color: rgba(255, 255, 255, 0.72);      /* 常态偏灰，不跟主按钮抢注意力 */
+  border: 1px solid rgba(255, 255, 255, 0.25); /* 细描边，弱于主按钮的实底 */
+  border-radius: 999px;                  /* 胶囊形状 */
+  background: transparent;               /* 透明底，次要层级 */
+  transition: color 200ms ease, border-color 200ms ease, background 200ms ease; /* 悬停反馈 */
+}
+
+#menuLink:hover,
+#menuLink:focus-visible {
+  color: #fff;                       /* 悬停/键盘聚焦时提亮 */
+  border-color: #fff;                /* 描边同步变白 */
+  background: rgba(255, 255, 255, 0.08); /* 加一层极淡的白底 */
+  outline: none;                     /* 去掉浏览器默认焦点虚线框，用上面的变化代替 */
+}
+
+/* ============================================================
+   十一、右下角设置（语言切换）
+   ============================================================ */
+#settingsBtn {
+  position: absolute;                   /* 固定在右下角 */
+  right: 18px;                          /* 距右 18px */
+  bottom: 16px;                         /* 距下 16px */
+  z-index: 20;                          /* 层级最高，任何画面都能点到 */
+  width: 42px;                          /* 按钮宽 */
+  height: 42px;                         /* 按钮高，做成正方形再配 50% 圆角就是圆形 */
+  border-radius: 50%;                   /* 圆形 */
+  border: 1px solid rgba(255, 255, 255, 0.22); /* 细边框 */
+  background: rgba(0, 0, 0, 0.4);       /* 半透明黑底 */
+  color: #fff;                          /* 图标白色 */
+  font-size: 18px;                      /* 齿轮图标大小 */
+  line-height: 1;                       /* 图标垂直居中 */
+  cursor: pointer;                      /* 手型指针 */
+  opacity: 0.35;                        /* 平时很淡，不打扰画面 */
+  transition: opacity 200ms ease, transform 300ms ease; /* 悬停过渡 */
+}
+
+#settingsBtn:hover {
+  opacity: 1;                /* 悬停时完全显现 */
+  transform: rotate(45deg);  /* 齿轮转 45 度，给一个明确的交互反馈 */
+}
+
+#settingsPanel {
+  position: absolute;                    /* 浮在按钮上方 */
+  right: 18px;                           /* 与齿轮右对齐 */
+  bottom: 70px;                          /* 距底 70px，正好在齿轮上方 */
+  z-index: 20;                           /* 与齿轮同层 */
+  min-width: 160px;                      /* 最小宽度，避免文字挤成两行 */
+  padding: 14px;                          /* 内边距 */
+  border-radius: 14px;                   /* 圆角 */
+  border: 1px solid rgba(255, 255, 255, 0.18); /* 细边框 */
+  background: rgba(18, 18, 20, 0.94);    /* 近黑底色，保证面板文字清楚 */
+  backdrop-filter: blur(10px);           /* 毛玻璃，与按钮风格统一 */
+  display: none;                         /* 默认收起 */
+}
+
+#settingsPanel.show {
+  display: block; /* 点齿轮后展开 */
+}
+
+#settingsPanel .panel-title {
+  font-size: 13px;                       /* 面板小标题小字 */
+  letter-spacing: 0.08em;                /* 字距 */
+  color: rgba(255, 255, 255, 0.6);       /* 灰白，弱化处理 */
+  margin-bottom: 10px;                   /* 与下方语言按钮留距 */
+}
+
+#settingsPanel .lang-row {
+  display: flex;                         /* 两个语言按钮并排 */
+  gap: 8px;                              /* 间距 */
+}
+
+#settingsPanel .lang {
+  flex: 1;                               /* 平分宽度 */
+  font: inherit;                         /* 继承字体 */
+  font-size: 14px;                       /* 小字 */
+  color: #fff;                           /* 白字 */
+  background: rgba(255, 255, 255, 0.08); /* 浅底 */
+  border: 1px solid rgba(255, 255, 255, 0.16); /* 细边框 */
+  border-radius: 9px;                    /* 圆角 */
+  padding: 8px 6px;                      /* 内边距 */
+  cursor: pointer;                       /* 手型指针 */
+  transition: background 180ms ease, border-color 180ms ease; /* 切换反馈 */
+}
+
+#settingsPanel .lang.active {
+  background: rgba(255, 255, 255, 0.9);  /* 当前语言反白，一眼能看出选了哪个 */
+  color: #000;                           /* 反白时文字转黑 */
+  border-color: #fff;                    /* 边框同步变白 */
+}
+
+/* ============================================================
+   十二、小屏适配：竖屏手机上把字幕和选项往上抬一点
+   ============================================================ */
+@media (max-width: 640px) {
+  #subtitle {
+    bottom: 16vh;                /* 手机上抬 3vh，避开底部手势条和齿轮按钮 */
+    font-size: clamp(26px, 7.2vw, 44px); /* 手机上用更大的视口比例，保证字够大 */
+  }
+
+  #choices {
+    bottom: 16vh;                /* 与字幕同带上移 */
+  }
+
+  #hint {
+    display: none;               /* 手机上鼠标提示没意义，直接隐藏，把画面留给字幕 */
+  }
+}
+</style>
+</head>
+
+<body>
+<!-- ================= 视图：舞台 ================= -->
+<div id="app">
+  <!-- 背景层 A：与 B 交替使用，实现交叉淡入，不会出现中间黑屏 -->
+  <img id="bgA" class="bg" alt="" aria-hidden="true">
+  <!-- 背景层 B：初始在下面，第一次换图时由 JS 把它提到上面 -->
+  <img id="bgB" class="bg" alt="" aria-hidden="true">
+  <!-- 暗角遮罩：纯装饰，不影响点击 -->
+  <div id="vignette" aria-hidden="true"></div>
+  <!-- 中央文字容器：开场 Logo、章节标题都塞进这里 -->
+  <div id="center" aria-live="polite"></div>
+  <!-- 字幕容器；里面套一层 span，方便每换一段重播一次入场动画 -->
+  <div id="subtitle"><span id="subtText"></span></div>
+  <!-- 分支选项容器：两个按钮，默认隐藏 -->
+  <div id="choices">
+    <button id="choiceA" class="choice" type="button"></button>
+    <!-- type="button" 防止在表单场景下被当成提交按钮；这里虽无表单，但属于必须写对的习惯 -->
+    <button id="choiceB" class="choice" type="button"></button>
+  </div>
+  <!-- 开始按钮：开场两段 Logo 播完后由 JS 显示 -->
+  <button id="startBtn" type="button"></button>
+  <!-- "点击继续"提示：箭头 + 文案，文案由 JS 按语言填充 -->
+  <div id="hint">▾ <span id="hintText"></span></div>
+  <!-- 结束卡：盖满全屏，带"重新开始" -->
+  <div id="endCard">
+    <div id="endTitle"></div>
+    <!-- 结束标题，文案由 JS 填充 -->
+    <button id="restartBtn" class="choice" type="button"></button>
+    <!-- 复用 .choice 的按钮样式，省一套 CSS -->
+    <a id="menuLink" href="https://defterweevil.com"></a>
+    <!-- 返回菜单：它必须是 <a> 才叫超链接（href 写全 https://，省略协议会被当成相对路径）。
+         现在是"当前标签直接跳走"，回到 defterweevil.com；
+         想新开标签就补 target="_blank" 和 rel="noopener"（两者要成对出现，否则新页面能反过来操纵本页） -->
+  </div>
+  <!-- 右下角设置入口（你的网站偏好：每页都走右下角设置切中英） -->
+  <button id="settingsBtn" type="button" aria-label="设置 / Settings">⚙</button>
+  <!-- 设置面板：目前只有语言，后续要加"字号""自动播放"直接往里加即可 -->
+  <div id="settingsPanel">
+    <div class="panel-title"></div>
+    <!-- 面板标题，文案由 JS 填充（中/英） -->
+    <div class="lang-row">
+      <button class="lang" data-lang="zh" type="button">中文</button>
+      <!-- data-lang 是自定义属性，JS 用它判断点的是哪种语言 -->
+      <button class="lang" data-lang="en" type="button">English</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   视觉小说引擎（单文件 / 原生 JS / 无任何依赖）
+   顺序：素材清单 → 文案表 → 剧本 → DOM → 状态 → 各功能函数 → 事件 → 启动
+   ============================================================ */
+(function () {
+  'use strict';
+  /* 开启严格模式：把拼错的变量名直接变成控制台报错，后续你自己改剧本时更容易排错 */
+
+  /* ---------- 一、素材清单：进页面时后台静默预加载 ---------- */
+  var IMAGES = ['eg1.png', 'eg2.png', 'eg3.png', 'eg4.png', 'eg5.png', 'eg6.png', 'eg7.png', 'eg8.png'];
+  /* 这八个文件名必须和 index.html 放在同一目录、大小写完全一致（eg8.png 是本次新增的那张）。
+     Windows 本地不区分大小写，GitHub Pages 区分，写成 EG1.PNG 本地能跑线上会裂图，这是最常见的坑 */
+
+  /* ---------- 二、文案表：屏幕上出现的所有字都在这里，中英各一条 ---------- */
+  var T = {
+    studio:  { zh: 'XingKai Studio',        en: 'XingKai Studio' },
+    /* 开场第一段 Logo；中英一致，因为本来就是英文品牌名 */
+    veteran: { zh: '米米立场一战老兵',        en: 'Mimi-Stance · WWI Veteran' },
+    /* 开场第二段；英文按直译处理，你想换名字只改这里一处 */
+    start:   { zh: '开始游戏',               en: 'Start Game' },
+    y2020:   { zh: '2020年，网课时期。三年级。', en: '2020. The online-class era. Third grade.' },
+    /* 正式进入剧情前的那句黑色画面标题 */
+    l1:      { zh: '在2020年的某个早晨，', en: 'On a certain morning in 2020,' },
+    l2:      { zh: '你无意间打开了迷你世界，', en: 'you accidentally opened Mini World,' },
+    l3:      { zh: '然后你发现了新大陆。', en: 'and then you discovered a new world.' },
+    l4:      { zh: '你在网上不停浏览关于米米屎界的资料，', en: 'You kept browsing everything about Mimi Shijie,' },
+    l5:      { zh: '你无意中发现了我我世界这款游戏。', en: 'and you stumbled upon a game called Wo Wo World.' },
+    l6:      { zh: '然后你就发现评论区全是骂声一片。', en: 'Then you saw the comment section drowning in hate.' },
+    l7:      { zh: '这时候你：', en: 'At this moment, you:' },
+    optA:    { zh: 'A. 选择自己的立场-米米屎界', en: 'A. Pick your side — Mimi Shijie' },
+    optB:    { zh: 'B. 支持我我世界', en: 'B. Stand with Wo Wo World' },
+    lA:      { zh: '你选择了米米屎界，然后开始对我我世界的玩家一系列的轰炸。', en: 'You chose Mimi Shijie, and began a full-scale bombardment against Wo Wo World players.' },
+    end:     { zh: '游戏结束', en: 'GAME OVER' },
+    restart: { zh: '重新开始', en: 'Play Again' },
+    menu:    { zh: '返回菜单', en: 'Back to Menu' },
+    /* 结束页那个超链接按钮上的字；链接地址写在 HTML 的 href 里，不在这里 */
+    hint:    { zh: '点击继续', en: 'click to continue' },
+    settings:{ zh: '设置', en: 'Settings' }
+  };
+  /* 上面每个键名就是剧本里引用的 text 值；加剧情时先在这里补一条，再去 STEPS 里加一步，顺序不能反 */
+
+  /* ---------- 三、剧本：整个游戏的流程，从上往下依次执行 ---------- */
+  var STEPS = [
+    /* 0 */ { kind: 'splash', text: 'studio',  auto: 5200 },
+    /* kind=splash 表示"自动播放后自己消失"，auto 是停留总时长（毫秒），和 CSS 动画时长保持一致 */
+    /* 1 */ { kind: 'splash', text: 'veteran', auto: 5200 },
+    /* 2 */ { kind: 'start' },
+    /* kind=start 表示"只显示开始游戏按钮"，等玩家点按钮才继续 */
+    /* 3 */ { kind: 'center', text: 'y2020' },
+    /* kind=center 表示"中央跳出文字并停留"，需要玩家点屏幕才继续 */
+    /* 4 */ { kind: 'bg', img: 'eg1.png', tint: '#0b1322' },
+    /* kind=bg 表示"换背景并等玩家点击"；tint 是图片没加载出来时的兜底底色，避免全黑看不出区别 */
+    /* 5 */ { kind: 'line', text: 'l1' },
+    /* kind=line 表示"底部出现大字幕并等玩家点击"；不写 bg 表示沿用当前背景 */
+    /* 6 */ { kind: 'bg', img: 'eg2.png', tint: '#0d1a12' },
+    /* 7 */ { kind: 'line', text: 'l2' },
+    /* 8 */ { kind: 'bg', img: 'eg3.png', tint: '#0a1a1c' },
+    /* 9 */ { kind: 'line', text: 'l3' },
+    /* 10 */ { kind: 'bg', img: 'eg4.png', tint: '#140f22' },
+    /* 11 */ { kind: 'line', text: 'l4' },
+    /* 12 */ { kind: 'bg', img: 'eg5.png', tint: '#1a1210' },
+    /* 13 */ { kind: 'line', text: 'l5' },
+    /* 14 */ { kind: 'line', text: 'l6' },
+    /* 与上一步同背景、连续两句字幕：玩家点一下换下一句 */
+    /* 15 */ { kind: 'bg', img: 'eg6.png', tint: '#1a0d0d' },
+    /* 16 */ { kind: 'line', text: 'l7' },
+    /* 17 */ { kind: 'choice', a: 18, b: 19 },
+    /* kind=choice 表示"弹出两个选项按钮并停住"；a/b 是选 A / 选 B 后跳到的剧本下标 */
+    /* 18 */ { kind: 'line', text: 'lA', next: 21 },
+    /* A 分支：留在 eg6 背景上出这句字幕，点一下→直接结束。
+       next:21 是显式跳转指针——不写的话会顺着往下走到 19（也就是 B 分支的背景），A 结局就串戏了 */
+    /* 19 */ { kind: 'bg', img: 'eg7.png', tint: '#12141a', next: 20 },
+    /* B 分支第一张：切第七张背景，点一下→第八张（不是结束） */
+    /* 20 */ { kind: 'bg', img: 'eg8.png', tint: '#0f1614', next: 21 },
+    /* B 分支第二张（本次新增）：再切第八张背景，点一下→才真正结束 */
+    /* 21 */ { kind: 'end' }
+    /* 终点：显示"游戏结束"卡片；A 分支和 B 分支最后都汇到这里 */
+  ];
+  /* 结论：带 next 的步骤跳 next，不带的就顺序走下一步；这样两个分支互不干扰 */
+
+  /* ---------- 四、DOM 引用：一次性取好，后面不再反复查询 ---------- */
+  var app         = document.getElementById('app');          /* 整个舞台 */
+  var bgA         = document.getElementById('bgA');          /* 背景层 A */
+  var bgB         = document.getElementById('bgB');          /* 背景层 B */
+  var center      = document.getElementById('center');       /* 中央文字层 */
+  var subtitle    = document.getElementById('subtitle');     /* 字幕容器 */
+  var subtText    = document.getElementById('subtText');     /* 字幕文字本体 */
+  var choices     = document.getElementById('choices');      /* 选项容器 */
+  var choiceA     = document.getElementById('choiceA');      /* A 选项按钮 */
+  var choiceB     = document.getElementById('choiceB');      /* B 选项按钮 */
+  var hint        = document.getElementById('hint');         /* 点击继续提示 */
+  var hintText    = document.getElementById('hintText');     /* 提示里的文字部分 */
+  var startBtn    = document.getElementById('startBtn');     /* 开始游戏按钮 */
+  var endCard     = document.getElementById('endCard');      /* 结束卡 */
+  var endTitle    = document.getElementById('endTitle');     /* 结束卡标题 */
+  var restartBtn  = document.getElementById('restartBtn');   /* 重新开始按钮 */
+  var menuLink    = document.getElementById('menuLink');     /* 返回菜单超链接 */
+  var settingsBtn = document.getElementById('settingsBtn');  /* 右下角齿轮 */
+  var settingsPanel = document.getElementById('settingsPanel'); /* 设置面板 */
+  var langBtns    = settingsPanel.querySelectorAll('[data-lang]'); /* 面板里的语言按钮集合 */
+
+  /* ---------- 五、运行时状态 ---------- */
+  var state = {
+    step: -1,          /* 当前剧本下标；-1 表示还没开始 */
+    lang: 'zh',        /* 当前语言：zh / en */
+    clickable: false,  /* 当前这一步"点屏幕能不能前进" */
+    locked: false,     /* 点击锁，防止同一次点击被算成两次导致跳步 */
+    bgTop: 0,          /* 当前在上层的是 A(0) 还是 B(1)；两张图交替，用来做交叉淡入 */
+    timer: 0           /* 自动播放的定时器句柄；切步骤必须清掉，否则两个计时器打架会跳步 */
+  };
+
+  /* ---------- 六、字幕 ---------- */
+  function setSubtitle(key) {
+    subtitle.classList.add('show');
+    /* 容器常显；真正换来换去的是里面那层文字 */
+    subtText.textContent = T[key][state.lang];
+    /* 按当前语言取文案；state.lang 是 zh 或 en */
+    subtText.style.animation = 'none';
+    /* 先强制停掉上一段的入场动画 */
+    void subtText.offsetWidth;
+    /* 读一次布局属性：强制浏览器立刻应用上面的 none，否则下面的重置不会生效（这行看着无用，其实是关键） */
+    subtText.style.animation = '';
+    /* 清掉内联样式，让 CSS 里的 subIn 动画重新播一遍 */
+  }
+
+  /* ---------- 七、中央文字 ---------- */
+  function setCenter(key, mode, duration) {
+    center.innerHTML = '';
+    /* 清空上一层文字，防止两句叠在一起 */
+    var span = document.createElement('span');
+    /* 现场创建一个 span 来承载文字和动画 */
+    span.className = 'line ' + (mode === 'splash' ? 'splash' : 'pop');
+    /* splash=自动淡出，pop=跳出后停住，两种动画走不同 class */
+    span.textContent = T[key][state.lang];
+    /* 填文案 */
+    if (duration && mode === 'splash') {
+      span.style.animationDuration = duration + 'ms';
+      /* 让动画时长和剧本里的 auto 完全对齐，这样"文字消失"和"下一步"同时发生 */
+    }
+    center.appendChild(span);
+    /* 挂到页面上 */
+  }
+
+  /* ---------- 八、背景交叉淡入 ---------- */
+  function setBg(src, tint) {
+    var newEl = state.bgTop === 0 ? bgB : bgA;
+    /* 这次要"盖上去"的那张：如果 A 在上面，就用 B */
+    var oldEl = state.bgTop === 0 ? bgA : bgB;
+    /* 上一次那张，留在下面垫底，保证淡入过程中画面不黑 */
+    newEl.classList.remove('on');
+    /* 先把它设为透明；此刻它被旧图盖着，看不到任何闪烁 */
+    newEl.style.zIndex = 2;
+    /* 提到上层 */
+    oldEl.style.zIndex = 1;
+    /* 旧图压到下层 */
+    if (tint) {
+      app.style.backgroundColor = tint;
+      /* 兜底底色：图片没加载出来时，至少是一片有色调的黑，而不是纯黑一片 */
+    }
+    var revealed = false;
+    /* 标记是否已经出结果，后面几个触发点都要用它防重复 */
+    function reveal(success) {
+      if (revealed) { return; }
+      /* 幂等保护：onload / onerror / 延时兜底都可能触发，只允许第一次生效 */
+      revealed = true;
+      if (success === false) {
+        newEl.style.visibility = 'hidden';
+        /* 图片 404 时直接不绘制这一层：否则浏览器会在左上角画一个裂图小图标，很丑。
+           此时玩家看到的就是上面设置的兜底底色，画面依然是"一整屏有色调的黑" */
+        return;
+      }
+      newEl.style.visibility = '';
+      /* 正常情况清掉隐藏标记，防止上次 404 的残留影响这次淡入 */
+      newEl.classList.add('on');
+      /* 加 .on 触发 CSS 的 0.9 秒淡入 */
+    }
+    newEl.onload = function () { reveal(true); };
+    /* 加载成功：淡入 */
+    newEl.onerror = function () { reveal(false); };
+    /* 加载失败：不淡入、直接隐藏图层，用兜底底色顶上；流程不会卡住，这就是容错 */
+    newEl.src = src;
+    /* 赋值才会真正开始加载；注意这一行必须在挂好 onload / onerror 之后 */
+    if (newEl.complete) {
+      reveal(newEl.naturalWidth > 0);
+      /* 命中浏览器缓存时事件可能来不及触发，这里补一次；naturalWidth 为 0 说明其实是失败态 */
+    }
+    setTimeout(function () {
+      if (!revealed) { reveal(newEl.naturalWidth > 0); }
+      /* 最后的安全网：1.5 秒还没结果就按"有没有真实尺寸"下判断，绝不让玩家盯着黑屏等图 */
+    }, 1500);
+    state.bgTop = 1 - state.bgTop;
+    /* 下次换图的"上下层"角色互换 */
+  }
+
+  /* ---------- 九、切步骤 ---------- */
+  function nxt(i) {
+    var s = STEPS[i];
+    /* 取当前步的配置 */
+    if (s && typeof s.next === 'number') { return s.next; }
+    /* 剧本里写了 next 就跳过去（分支用），优先级最高 */
+    return i + 1;
+    /* 没写 next 就是最普通的"下一步" */
+  }
+
+  function goTo(i) {
+    if (typeof i !== 'number' || isNaN(i) || i < 0 || i >= STEPS.length) { return; }
+    /* 越界与非法值保护：剧本走完、或某个按钮被键盘重复触发传进 undefined 时，这里直接拦住，页面不会报错崩掉 */
+    state.step = i;
+    /* 记住当前下标，后续所有逻辑都靠它 */
+    var s = STEPS[i];
+    /* 取出这一步的配置 */
+    window.clearTimeout(state.timer);
+    /* 清掉上一步的自动播放计时器，否则会提前把玩家跳走 */
+    state.timer = 0;
+    state.clickable = false;
+    /* 先把"可点击"关掉，等下面这一步真正铺好后再按需打开 */
+    hint.classList.remove('show');
+    /* 先收掉提示 */
+    startBtn.classList.remove('show');
+    /* 每步先复位：开始按钮 */
+    choices.classList.remove('show');
+    /* 每步先复位：选项按钮 */
+    endCard.classList.remove('show');
+    /* 每步先复位：结束卡 */
+
+    if (s.kind === 'splash') {
+      subtitle.classList.remove('show');
+      /* 开场不需要字幕 */
+      center.innerHTML = '';
+      /* 清掉上一句 Logo，避免两句叠字 */
+      setCenter(s.text, 'splash', s.auto);
+      /* 播放"浮现→停留→消失" */
+      state.timer = window.setTimeout(function () { goTo(nxt(i)); }, s.auto);
+      /* 动画结束后自动进入下一步（走 nxt，万一以后给开场也加了 next 也不会错）；玩家不需要点 */
+    } else if (s.kind === 'start') {
+      subtitle.classList.remove('show');
+      center.innerHTML = '';
+      startBtn.classList.add('show');
+      /* 只显示"开始游戏"，不设 clickable，点屏幕不会跳过按钮 */
+    } else if (s.kind === 'center') {
+      subtitle.classList.remove('show');
+      setCenter(s.text, 'pop');
+      /* 中央文字"跳出"并停住 */
+      state.clickable = true;
+      /* 打开可点击 */
+      hint.classList.add('show');
+      /* 提示玩家点屏幕 */
+    } else if (s.kind === 'bg') {
+      subtitle.classList.remove('show');
+      /* 换背景时把上一句字幕收掉，避免留下过时的话 */
+      center.innerHTML = '';
+      setBg(s.img, s.tint);
+      /* 换背景（带交叉淡入） */
+      state.clickable = true;
+      hint.classList.add('show');
+    } else if (s.kind === 'line') {
+      center.innerHTML = '';
+      setSubtitle(s.text);
+      /* 只换字幕，背景保持不变 */
+      state.clickable = true;
+      hint.classList.add('show');
+    } else if (s.kind === 'choice') {
+      subtitle.classList.remove('show');
+      /* 选项出现时收掉上一句提示语，画面更干净 */
+      center.innerHTML = '';
+      choiceA.textContent = T.optA[state.lang];
+      /* 每次显示选项都按当前语言重填一次文字 */
+      choiceB.textContent = T.optB[state.lang];
+      choices.classList.add('show');
+      /* 弹出两个按钮；此时 clickable 仍是 false，点空白处不会前进 */
+    } else if (s.kind === 'end') {
+      subtitle.classList.remove('show');
+      center.innerHTML = '';
+      endTitle.textContent = T.end[state.lang];
+      restartBtn.textContent = T.restart[state.lang];
+      menuLink.textContent = T.menu[state.lang];
+      /* 三行都是"按当前语言重填文字"，防止玩家中途切过语言后这里留着旧语言 */
+      endCard.classList.add('show');
+      /* 显示结束卡；同样不设 clickable */
+    }
+
+    state.locked = true;
+    /* 上锁：这一次点击刚落定，380 毫秒内的后续点击全部忽略 */
+    window.setTimeout(function () { state.locked = false; }, 380);
+    /* 380 毫秒后解锁；这个时长刚好比一次人手连点间隔长，又不会让人感觉卡 */
+  }
+
+  /* ---------- 十、"点屏幕"的统一入口 ---------- */
+  function advanceByClick() {
+    if (state.locked) { return; }
+    /* 刚切过步骤，忽略抖动的第二下 */
+    if (!state.clickable) { return; }
+    /* 这一步是自动播放 / 选项 / 结束卡，点屏幕无效 */
+    goTo(nxt(state.step));
+    /* 前进到下一步（走 nxt，兼容分支里写的显式跳转） */
+  }
+
+  /* ---------- 十一、语言切换 ---------- */
+  function setLang(lang) {
+    if (lang !== 'zh' && lang !== 'en') { return; }
+    /* 只接受两种语言，防止外部传奇怪的值进来 */
+    state.lang = lang;
+    document.documentElement.lang = (lang === 'zh') ? 'zh-CN' : 'en';
+    /* 同步 html 的 lang 属性，读屏软件和浏览器拼写检查靠它 */
+    try {
+      localStorage.setItem('xingkai.lang', lang);
+      /* 记住选择，下次打开还是这个语言 */
+    } catch (err) {
+      /* Safari 隐私模式或某些 file:// 场景下会抛异常；这里故意什么都不做，页面照常运行 */
+    }
+    startBtn.textContent = T.start[lang];
+    /* 刷新静态文案：开始按钮 */
+    choiceA.textContent = T.optA[lang];
+    /* 刷新静态文案：A 选项 */
+    choiceB.textContent = T.optB[lang];
+    /* 刷新静态文案：B 选项 */
+    endTitle.textContent = T.end[lang];
+    /* 刷新静态文案：结束标题 */
+    restartBtn.textContent = T.restart[lang];
+    /* 刷新静态文案：重新开始 */
+    menuLink.textContent = T.menu[lang];
+    /* 刷新静态文案：返回菜单（它在结束页才可见，但语言现在就同步好，省得显示时还是旧语言） */
+    hintText.textContent = T.hint[lang];
+    /* 刷新静态文案：点击继续提示 */
+    settingsPanel.querySelector('.panel-title').textContent = T.settings[lang];
+    /* 刷新静态文案：设置面板标题 */
+
+    var cur = STEPS[state.step];
+    /* 取当前正在显示的那一步，只改它的字，不重播动画 */
+    if (cur) {
+      if (cur.kind === 'line') {
+        subtText.textContent = T[cur.text][lang];
+        /* 正在显示的字幕就地替换文字 */
+      } else if (cur.kind === 'center' || cur.kind === 'splash') {
+        var span = center.querySelector('.line');
+        if (span) { span.textContent = T[cur.text][lang]; }
+        /* 中央文字就地替换；正在播的动画不受影响，不会因为它中途重播 */
+      }
+    }
+
+    Array.prototype.forEach.call(langBtns, function (btn) {
+      /* 用 forEach 遍历类数组（querySelectorAll 返回的是 NodeList） */
+      btn.classList.toggle('active', btn.getAttribute('data-lang') === lang);
+      /* classList.toggle 的第二个参数为 true 就加上 active，false 就去掉，正好用来做"当前语言高亮" */
+    });
+  }
+
+  /* ---------- 十二、重开一局 ---------- */
+  function resetGame() {
+    window.clearTimeout(state.timer);
+    /* 清掉可能还挂着的自动播放计时器 */
+    state.timer = 0;
+    bgA.classList.remove('on');
+    /* 两张背景都收掉 */
+    bgB.classList.remove('on');
+    bgA.removeAttribute('src');
+    /* 清掉 src，避免上一局的残图留在内存里影响下次淡入 */
+    bgB.removeAttribute('src');
+    bgA.style.visibility = 'hidden';
+    /* 清空 src 也可能触发一次 error 事件，这里显式隐藏，确保不会闪出裂图图标 */
+    bgB.style.visibility = 'hidden';
+    state.bgTop = 0;
+    /* 重置"哪张在上层"的标记，保证下一局从 A 开始 */
+    app.style.backgroundColor = '#000';
+    /* 底色回到纯黑 */
+    choices.classList.remove('show');
+    /* 收掉选项 */
+    if (choiceA.blur) { choiceA.blur(); }
+    /* 让按钮失去焦点，否则重开后按空格会直接触发按钮而不是前进（blur 不存在时跳过，极端老浏览器保护） */
+  }
+
+  /* ---------- 十三、事件绑定 ---------- */
+  app.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('button, a')) { return; }
+    /* 点在按钮或链接上时不算"点屏幕继续"，交给它们自己的默认行为/监听器。
+       注意这里必须带上 a——否则点"返回菜单"超链接时，这一次点击会先被当成"前进"处理 */
+    advanceByClick();
+    /* 其余空白处点击 = 前进 */
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') {
+      /* 空格 / 回车 / 右方向键都能前进，方便键盘操作和录屏演示 */
+      if (e.target && (e.target.tagName === 'BUTTON' || e.target.tagName === 'A')) { return; }
+      /* 焦点在按钮或链接上时交给它们本身（A 上加 tagName 判断，是为了不让回车"前进"和"跳链接"同时发生） */
+      /* 焦点在按钮上时交给按钮本身，否则一次按键会触发两件事 */
+      e.preventDefault();
+      /* 阻止空格键顺带把页面往下滚（虽然页面已禁滚，这是保险） */
+      advanceByClick();
+      /* 走和点击完全相同的逻辑 */
+    }
+  });
+
+  startBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    /* 阻止冒泡到 #app，避免同一次点击被算成"点屏幕"而多跳一步 */
+    if (startBtn.blur) { startBtn.blur(); }
+    /* 点完主动取消焦点，否则后面按空格会再次"点"这个已隐藏的按钮；blur 不存在时跳过 */
+    goTo(nxt(state.step));
+    /* 从 start 步进入下一步（2020 年那句标题） */
+  });
+
+  choiceA.addEventListener('click', function (e) {
+    e.stopPropagation();
+    /* 同上，必须阻止冒泡 */
+    if (choiceA.blur) { choiceA.blur(); }
+    /* 取消焦点，防止键盘空格把隐藏的选项按钮又触发一次 */
+    goTo(STEPS[state.step].a);
+    /* 跳到剧本里 a 指定的下标 */
+  });
+
+  choiceB.addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (choiceB.blur) { choiceB.blur(); }
+    /* 同上取消焦点，防止键盘空格把隐藏的选项按钮又触发一次 */
+    goTo(STEPS[state.step].b);
+    /* 跳到剧本里 b 指定的下标 */
+  });
+
+  restartBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    resetGame();
+    /* 清场 */
+    goTo(0);
+    /* 回到第一段 Logo，从头再放一遍 */
+  });
+
+  settingsBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    /* 点齿轮绝不能推进剧情 */
+    settingsPanel.classList.toggle('show');
+    /* 开/关面板，用 toggle 一行搞定 */
+  });
+
+  Array.prototype.forEach.call(langBtns, function (btn) {
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      /* 同上，别让点语言把剧情推走 */
+      setLang(btn.getAttribute('data-lang'));
+      /* 按 data-lang 切换语言 */
+      settingsPanel.classList.remove('show');
+      /* 选完自动收起面板，少一次点击 */
+    });
+  });
+
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest) { return; }
+    /* 极端情况下 e.target 不是元素节点，直接跳过 */
+    if (!e.target.closest('#settingsPanel') && !e.target.closest('#settingsBtn')) {
+      settingsPanel.classList.remove('show');
+      /* 点面板外任意位置收起设置面板，是弹层的通用习惯 */
+    }
+  });
+
+  /* ---------- 十四、启动 ---------- */
+  (function init() {
+    var saved = null;
+    try {
+      saved = localStorage.getItem('xingkai.lang');
+      /* 读取上次选过的语言 */
+    } catch (err) {
+      saved = null;
+      /* 读不到就当没存过，不影响启动 */
+    }
+    var guess = (navigator.language || 'zh').toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en';
+    /* 没存过就按浏览器语言猜：中文系统给中文，其他给英文 */
+    setLang(saved === 'zh' || saved === 'en' ? saved : guess);
+    /* 优先级：用户存过的 > 浏览器语言 */
+
+    for (var k = 0; k < IMAGES.length; k++) {
+      var im = new Image();
+      /* 建一个不插入页面的图片对象，纯粹用来触发浏览器缓存 */
+      im.src = IMAGES[k];
+      /* 赋值即开始下载；图片不存在时会静默失败，不影响流程 */
+    }
+
+    goTo(0);
+    /* 从第 0 步开始，也就是第一段 "XingKai Studio" 缓缓浮现 */
+  })();
+  /* 整个 init 用立即执行函数包住，是为了不往全局作用域里塞临时变量 */
+})();
+</script>
+</body>
+</html>
