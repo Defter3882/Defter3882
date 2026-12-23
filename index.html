@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>米米立场一战老兵</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+            background: #000;
+            color: #fff;
+            font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+        }
+
+        .screen {
+            display: none;
+            width: 100%;
+            height: 100%;
+            position: relative;
+            text-align: center;
+        }
+
+        .screen.active {
+            display: block;
+        }
+
+        .title {
+            position: absolute;
+            top: 22%;
+            left: 50%;
+            width: 100%;
+            margin: 0;
+            transform: translateX(-50%);
+            font-size: clamp(42px, 6vw, 78px);
+            font-weight: 700;
+            letter-spacing: 0.08em;
+        }
+
+        .menu {
+            position: absolute;
+            top: 43%;
+            left: 50%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 26px;
+            transform: translateX(-50%);
+        }
+
+        .menu a,
+        .game-button {
+            min-width: 160px;
+            padding: 10px 24px;
+            border: 0;
+            background: transparent;
+            color: #fff;
+            font: inherit;
+            font-size: clamp(20px, 2.2vw, 30px);
+            text-decoration: underline;
+            text-underline-offset: 5px;
+            cursor: pointer;
+        }
+
+        .menu a:hover,
+        .game-button:hover,
+        .menu a:focus-visible,
+        .game-button:focus-visible {
+            color: #ccc;
+        }
+
+        .chapter-menu {
+            top: 43%;
+            gap: 32px;
+        }
+
+        .back-button {
+            position: absolute;
+            top: 24px;
+            left: 24px;
+        }
+
+        .toast {
+            display: none;
+            position: fixed;
+            top: 65%;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #fff;
+            font-size: clamp(18px, 2vw, 26px);
+        }
+
+        .toast.visible {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <main id="home" class="screen active">
+        <h1 class="title">米米立场一战老兵</h1>
+        <nav class="menu" aria-label="主菜单">
+            <button type="button" class="game-button" id="start-button">开始游戏</button>
+            <button type="button" class="game-button" id="settings-button">设置</button>
+        </nav>
+    </main>
+
+    <main id="chapters" class="screen">
+        <button type="button" class="game-button back-button" id="back-button">返回</button>
+        <h1 class="title">选择章节</h1>
+        <nav class="menu chapter-menu" aria-label="章节选择">
+            <a class="game-button" href="defterweevil.com/c1">第一章</a>
+            <a class="game-button" href="defterweevil.com/c2">第二章</a>
+            <a class="game-button" href="defterweevil.com/c3">第三章</a>
+        </nav>
+    </main>
+
+    <div id="settings-toast" class="toast" role="status" aria-live="polite">敬请期待</div>
+
+    <script>
+        const home = document.getElementById("home");
+        const chapters = document.getElementById("chapters");
+        const settingsToast = document.getElementById("settings-toast");
+        let settingsTimer;
+
+        document.getElementById("start-button").addEventListener("click", () => {
+            home.classList.remove("active");
+            chapters.classList.add("active");
+        });
+
+        document.getElementById("back-button").addEventListener("click", () => {
+            chapters.classList.remove("active");
+            home.classList.add("active");
+        });
+
+        document.getElementById("settings-button").addEventListener("click", () => {
+            clearTimeout(settingsTimer);
+            settingsToast.classList.add("visible");
+            settingsTimer = setTimeout(() => {
+                settingsToast.classList.remove("visible");
+            }, 1000);
+        });
+    </script>
+</body>
+</html>
